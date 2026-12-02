@@ -1,0 +1,98 @@
+
+`timescale 1ns/1ps
+
+module tb_booth_multiplier_fsm;
+    parameter WIDTH = 4;
+
+    reg                      clk;
+    reg                      rst_n;
+    reg                      start;
+    reg  signed [WIDTH-1:0]  m_in;
+    reg  signed [WIDTH-1:0]  q_in;
+    wire signed [2*WIDTH-1:0] product;
+    wire                     done;
+
+    integer pass_count;
+    integer fail_count;
+    integer i;
+
+    booth_multiplier_fsm #(.WIDTH(WIDTH)) dut (
+        .clk     (clk),
+        .rst_n   (rst_n),
+        .start   (start),
+        .m_in    (m_in),
+        .q_in    (q_in),
+        .product (product),
+        .done    (done)
+    );
+
+    // 100 MHz clock (10 ns period)
+    initial clk = 1'b0;
+    always #5 clk = ~clk;
+
+    task run_case;
+        input signed [WIDTH-1:0] m_val;
+        input signed [WIDTH-1:0] q_val;
+        reg signed [2*WIDTH-1:0] expected;
+        begin
+            expected = m_val * q_val;
+
+            @(negedge clk);
+            m_in  = m_val;
+            q_in  = q_val;
+            start = 1'b1;
+
+            @(posedge clk);
+            @(negedge clk);
+            start = 1'b0;
+
+            wait (done == 1'b1);
+            @(posedge clk);
+
+            if (product === expected) begin
+                $display("[PASS] M=%0d (%b), Q=%0d (%b) -> PROD=%0d (%b) [exp=%0d]",
+                         m_val, m_val, q_val, q_val, product, product, expected);
+                pass_count = pass_count + 1;
+            end else begin
+                $display("[FAIL] M=%0d (%b), Q=%0d (%b) -> GOT=%0d (%b), EXP=%0d (%b)",
+                         m_val, m_val, q_val, q_val, product, product, expected, expected);
+                fail_count = fail_count + 1;
+            end
+
+            @(posedge clk);
+        end
+    endtask
+
+    initial begin
+        pass_count = 0;
+        fail_count = 0;
+        rst_n      = 1'b0;
+        start      = 1'b0;
+        m_in       = {WIDTH{1'b0}};
+        q_in       = {WIDTH{1'b0}};
+
+        repeat (2) @(posedge clk);
+        rst_n = 1'b1;
+        @(posedge clk);
+
+        // Directed signed test cases (4-bit range: -8 to +7)
+        run_case( 4'sd3,   4'sd2);   // +3 * +2  = +6
+        run_case(-4'sd3,   4'sd2);   // -3 * +2  = -6
+        run_case( 4'sd3,  -4'sd2);   // +3 * -2  = -6
+        run_case(-4'sd3,  -4'sd2);   // -3 * -2  = +6
+        run_case(-4'sd8,  -4'sd8);   // -8 * -8  = +64
+        run_case(-4'sd8,   4'sd7);   // -8 * +7  = -56
+        run_case( 4'sd0,  -4'sd5);   //  0 * -5  =  0
+        run_case(-4'sd1,   4'sd7);   // -1 * +7  = -7
+
+        // Random signed cases
+        for (i = 0; i < 10; i = i + 1) begin
+            run_case($random % 8, $random % 8);
+        end
+
+        
+        $display("SUMMARY: PASSED = %0d, FAILED = %0d", pass_count, fail_count);
+
+    end
+
+endmodule
